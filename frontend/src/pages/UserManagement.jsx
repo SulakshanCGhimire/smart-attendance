@@ -10,8 +10,9 @@ const UserManagement = () => {
   const [editingUser, setEditingUser] = useState(null);
   const [editPassword, setEditPassword] = useState('');
   const [addingUser, setAddingUser] = useState(false);
-  const [newUser, setNewUser] = useState({ db_id: '', student_id: '', full_name: '', department: '', email: '', password: '' });
+  const [newUser, setNewUser] = useState({ db_id: '', student_id: '', full_name: '', department: '', email: '' });
   const [refreshCount, setRefreshCount] = useState(0);
+  const [tempPassInfo, setTempPassInfo] = useState(null);
   
   const navigate = useNavigate();
 
@@ -108,9 +109,10 @@ const UserManagement = () => {
   const handleAddSubmit = async (e) => {
     e.preventDefault();
     try {
-      await axios.post('http://localhost:5000/api/users/register', newUser, authHeader());
+      const res = await axios.post('http://localhost:5000/api/users/register', newUser, authHeader());
       setAddingUser(false);
-      setNewUser({ db_id: '', student_id: '', full_name: '', department: '', email: '', password: '' });
+      setNewUser({ db_id: '', student_id: '', full_name: '', department: '', email: '' });
+      setTempPassInfo({ name: res.data.full_name || newUser.full_name, password: res.data.temporary_password });
       setLoading(true);
       setRefreshCount(c => c + 1);
     } catch (err) {
@@ -326,16 +328,6 @@ const UserManagement = () => {
                   required 
                 />
               </div>
-              <div className="form-group">
-                <label>Student Login Password (optional)</label>
-                <input
-                  type="text"
-                  name="password"
-                  value={newUser.password}
-                  onChange={handleAddChange}
-                  placeholder="Defaults to Student ID if left blank"
-                />
-              </div>
               <div className="modal-actions">
                 <button type="button" className="cancel-btn" onClick={() => setAddingUser(false)}>
                   Cancel
@@ -345,6 +337,22 @@ const UserManagement = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Temporary Password Modal */}
+      {tempPassInfo && (
+        <div className="um-modal-overlay">
+          <div className="um-modal">
+            <h2>Student Registered</h2>
+            <p className="modal-subtitle">Share this one-time password with the student. It will not be shown again.</p>
+            <div className="temp-pass-box">
+              <span className="temp-pass-label">Temporary password for <strong>{tempPassInfo.name}</strong>:</span>
+              <code className="temp-pass-value">{tempPassInfo.password}</code>
+            </div>
+            <div className="modal-actions">
+              <button className="save-btn" onClick={() => setTempPassInfo(null)}>Done</button>
+            </div>
           </div>
         </div>
       )}

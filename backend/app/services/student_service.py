@@ -1,33 +1,62 @@
 from datetime import date
-from app.models.user import get_user_by_student_id, get_user_by_id
+from app.models.user import get_user_by_student_id, get_user_by_id, set_user_password
 from app.models.attendance import get_logs_for_user, get_log_for_user_on_date
-from app.utils.security import check_password, generate_student_jwt
+from app.utils.security import check_password, hash_password, generate_student_jwt
 from app.utils.attendance_helpers import format_log_time_and_late_flag
 
 
 def authenticate_student(student_id: str, password: str):
     """
     Validates a student's login credentials and returns a JWT if successful.
-    Returns (token, error_message).
+    Returns (token, must_change_password, error_message).
     """
     if not student_id or not password:
-        return None, "Student ID and password are required."
+        return None, False, "Student ID and password are required."
 
     user = get_user_by_student_id(student_id)
 
     if not user:
-        return None, "Invalid credentials."
+        return None, False, "Invalid credentials."
 
     if not user.get('password_hash'):
-        # Student was registered before password support existed, or an
-        # admin hasn't set a password for them yet.
-        return None, "No password set for this account yet. Please contact your admin."
+        return None, False, "No password set for this account yet. Please contact your admin."
 
     if not check_password(password, user['password_hash']):
-        return None, "Invalid credentials."
+        return None, False, "Invalid credentials."
 
     token = generate_student_jwt(user['id'], user['student_id'])
-    return token, None
+    must_change = bool(user.get('must_change_password', False))
+    return token, must_change, None
+
+
+def change_student_password(user_id: int, current_password: str, new_password: str):
+    """
+    Validates current password and updates to new password, clearing must_change_password.
+    Returns (success_boolean, error_message).
+    """
+    if not current_password or not new_password:
+        return False, "Current password and new password are required."
+
+    if len(new_password) < 6 or len(new_password) > 128:
+        return False, "New password must be between 6 and 128 characters."
+
+    if current_password == new_password:
+        return False, "New password cannot be the same as current password."
+
+    user = get_user_by_id(user_id)
+    if not user:
+        return False, "Student account not found."
+
+    full_user = get_user_by_student_id(user['student_id'])
+    if not full_user or not check_password(current_password, full_user['password_hash']):
+        return False, "Current password is incorrect."
+
+    new_hash = hash_password(new_password)
+    success = set_user_password(user_id, new_hash, must_change_password=False)
+    if not success:
+        return False, "Failed to update password."
+
+    return True, None
 
 
 def get_student_profile(user_id: int):
@@ -40,12 +69,6 @@ def get_attendance_report(user_id: int, start_date=None, end_date=None):
     Builds a full attendance report for one student: a per-day log list
     (formatted for display, with Present/Late/Absent status already
     resolved) plus summary counts.
-
-    Since there's no class schedule/calendar in this system, "Absent" days
-    aren't listed individually here (there's no way to know which days
-    were expected) - the report shows exactly the days the student DID
-    scan in, with Present/Late correctly distinguished, plus a percentage
-    scope (e.g. one month, up to today if that month is still in progress).
     """
     user = get_user_by_id(user_id)
     if not user:
@@ -86,10 +109,6 @@ def get_attendance_report(user_id: int, start_date=None, end_date=None):
     else:
         reg_date_only = registration_date.date() if hasattr(registration_date, 'date') else registration_date
 
-    # Determine the actual range being reported on:
-    # - if the caller gave start_date/end_date (e.g. "July 2026"), use that,
-    #   clamped so it never starts before registration or ends after today.
-    # - if no range was given, fall back to "since registration through today".
     range_start = date.fromisoformat(start_date) if start_date else reg_date_only
     range_start = max(range_start, reg_date_only)
 
