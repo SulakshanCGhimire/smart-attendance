@@ -1,12 +1,15 @@
 from flask import Blueprint, request, jsonify
 from app.services.auth_service import authenticate_admin
+from app import limiter
 
 auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 
+
 @auth_bp.route('/login', methods=['POST'])
+@limiter.limit("5/minute")
 def login():
     data = request.get_json()
-    
+
     if not data:
         return jsonify({"error": "Invalid JSON payload"}), 400
 
@@ -16,7 +19,6 @@ def login():
     token, error = authenticate_admin(username, password)
 
     if error:
-        # We use 401 Unauthorized for login failures
         return jsonify({"error": error}), 401
 
     return jsonify({
