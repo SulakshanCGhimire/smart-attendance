@@ -3,12 +3,6 @@ from flask_cors import CORS
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from app.config import Config
-from app.routes.auth import auth_bp
-from app.routes.users import users_bp
-from app.routes.faces import faces_bp
-from app.routes.recognition import recognition_bp
-from app.routes.admin import admin_bp
-from app.routes.student import student_bp
 
 limiter = Limiter(
     key_func=get_remote_address,
@@ -17,6 +11,13 @@ limiter = Limiter(
 
 
 def create_app():
+    from app.routes.auth import auth_bp
+    from app.routes.users import users_bp
+    from app.routes.faces import faces_bp
+    from app.routes.recognition import recognition_bp
+    from app.routes.admin import admin_bp
+    from app.routes.student import student_bp
+
     app = Flask(__name__)
     app.config.from_object(Config)
 
