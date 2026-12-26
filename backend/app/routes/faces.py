@@ -1,10 +1,12 @@
 from flask import Blueprint, request, jsonify
 from app.services.face_service import process_and_store_face
+from app.utils.security import token_required
 
 faces_bp = Blueprint('faces', __name__, url_prefix='/api/faces')
 
 
 @faces_bp.route('/register', methods=['POST'])
+@token_required
 def register_face():
     # Check if the request contains an image file
     if 'image' not in request.files:

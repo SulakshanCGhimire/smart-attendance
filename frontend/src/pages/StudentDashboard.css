@@ -351,3 +351,57 @@
   color: #f59e0b;
   border: none;
 }
+
+.sd-change-password-card {
+  max-width: 480px;
+  margin: 3rem auto;
+  background-color: #111827;
+  border: 1px solid #1f2937;
+  border-radius: 12px;
+  padding: 2rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+.sd-change-password-card h2 {
+  margin-top: 0;
+  font-size: 1.4rem;
+  color: #f59e0b;
+}
+
+.sd-change-password-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.2rem;
+  margin-top: 1.5rem;
+}
+
+.sd-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.sd-form-group label {
+  font-size: 0.85rem;
+  color: #9ca3af;
+}
+
+.sd-form-group input {
+  background-color: #1f2937;
+  border: 1px solid #374151;
+  color: #fff;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  font-size: 0.95rem;
+}
+
+.sd-form-group input:focus {
+  outline: none;
+  border-color: #3b82f6;
+}
+
+.sd-success {
+  color: #4ade80;
+  font-size: 0.9rem;
+  margin-top: 0.5rem;
+}

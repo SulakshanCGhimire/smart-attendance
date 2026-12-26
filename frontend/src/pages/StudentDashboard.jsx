@@ -9,13 +9,8 @@ const authHeader = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('student_token')}` }
 });
 
-// Returns 'YYYY-MM' for the current month, used as the default selection.
 const getCurrentYearMonth = () => new Date().toISOString().slice(0, 7);
 
-// Given a 'YYYY-MM' string, returns { startDate, endDate } as 'YYYY-MM-DD'.
-// endDate is clamped to today if the selected month is the current month
-// (so a mid-July report doesn't claim days that haven't happened yet),
-// otherwise it's the actual last day of that month.
 const getMonthRange = (yearMonth) => {
   const [year, month] = yearMonth.split('-').map(Number);
   const startDate = `${yearMonth}-01`;
@@ -34,27 +29,16 @@ const formatMonthLabel = (yearMonth) => {
   return new Date(year, month - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 };
 
-// Builds a full calendar grid for the given month, classifying every day as:
-// - 'present' / 'late'   -> has a matching log entry
-// - 'absent'             -> no log, but the day has already happened and
-//                           the student was already registered by then
-// - 'not-registered'     -> before the student's registration date (grayed
-//                           out, not counted against them)
-// - 'upcoming'           -> today or in the future (grayed out, hasn't
-//                           happened yet so there's nothing to show)
-// Returns an array of week-rows, each row an array of 7 cells (or null for
-// leading/trailing blanks so the grid aligns under Sun..Sat headers).
 const buildCalendarGrid = (yearMonth, logs, registeredOn) => {
   const [year, month] = yearMonth.split('-').map(Number);
   const daysInMonth = new Date(year, month, 0).getDate();
-  const firstWeekday = new Date(year, month - 1, 1).getDay(); // 0 = Sunday
+  const firstWeekday = new Date(year, month - 1, 1).getDay();
 
   const todayStr = new Date().toISOString().split('T')[0];
   const logsByDate = Object.fromEntries(logs.map((log) => [log.date, log.status]));
 
   const cells = [];
 
-  // Leading blanks so day 1 lines up under the correct weekday column
   for (let i = 0; i < firstWeekday; i++) {
     cells.push(null);
   }
@@ -78,7 +62,6 @@ const buildCalendarGrid = (yearMonth, logs, registeredOn) => {
     cells.push({ day, dateStr, status });
   }
 
-  // Trailing blanks to complete the final week row
   while (cells.length % 7 !== 0) {
     cells.push(null);
   }
@@ -93,12 +76,22 @@ const buildCalendarGrid = (yearMonth, logs, registeredOn) => {
 
 const StudentDashboard = () => {
   const [report, setReport] = useState(null);
+  const [studentProfile, setStudentProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [refreshCount, setRefreshCount] = useState(0);
 
-  const [selectedMonth, setSelectedMonth] = useState(getCurrentYearMonth());
+  const [mustChangePassword, setMustChangePassword] = useState(
+    localStorage.getItem('student_must_change_password') === 'true'
+  );
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwError, setPwError] = useState('');
+  const [pwSuccess, setPwSuccess] = useState('');
+  const [pwLoading, setPwLoading] = useState(false);
 
+  const [selectedMonth, setSelectedMonth] = useState(getCurrentYearMonth());
   const [checkDate, setCheckDate] = useState('');
   const [checkResult, setCheckResult] = useState(null);
   const [checkLoading, setCheckLoading] = useState(false);
@@ -107,35 +100,60 @@ const StudentDashboard = () => {
 
   const handleLogout = () => {
     localStorage.removeItem('student_token');
+    localStorage.removeItem('student_must_change_password');
     navigate('/student/login');
   };
 
   useEffect(() => {
     let ignore = false;
-    const { startDate, endDate } = getMonthRange(selectedMonth);
 
-    axios.get(
-      `${API_BASE}/attendance?start_date=${startDate}&end_date=${endDate}`,
-      authHeader()
-    )
-      .then((res) => {
+    const loadData = async () => {
+      try {
+        const meRes = await axios.get(`${API_BASE}/me`, authHeader());
+        if (ignore) return;
+        setStudentProfile(meRes.data);
+
+        if (meRes.data.must_change_password) {
+          setMustChangePassword(true);
+          localStorage.setItem('student_must_change_password', 'true');
+          setLoading(false);
+          return;
+        }
+
+        setMustChangePassword(false);
+        localStorage.removeItem('student_must_change_password');
+
+        const { startDate, endDate } = getMonthRange(selectedMonth);
+        const reportRes = await axios.get(
+          `${API_BASE}/attendance?start_date=${startDate}&end_date=${endDate}`,
+          authHeader()
+        );
+        if (ignore) return;
+        setReport(reportRes.data);
+        setError('');
+      } catch (err) {
+        if (ignore) return;
+        if (err.response?.data?.must_change_password) {
+          setMustChangePassword(true);
+          localStorage.setItem('student_must_change_password', 'true');
+          setLoading(false);
+          return;
+        }
+        if (err.response?.status === 401 || err.response?.status === 403) {
+          localStorage.removeItem('student_token');
+          localStorage.removeItem('student_must_change_password');
+          navigate('/student/login');
+          return;
+        }
+        setError(err.response?.data?.error || 'Failed to load attendance report.');
+      } finally {
         if (!ignore) {
-          setReport(res.data);
-          setError('');
           setLoading(false);
         }
-      })
-      .catch((err) => {
-        if (!ignore) {
-          if (err.response?.status === 401 || err.response?.status === 403) {
-            localStorage.removeItem('student_token');
-            navigate('/student/login');
-            return;
-          }
-          setError(err.response?.data?.error || 'Failed to load attendance report.');
-          setLoading(false);
-        }
-      });
+      }
+    };
+
+    loadData();
 
     return () => {
       ignore = true;
@@ -146,6 +164,43 @@ const StudentDashboard = () => {
     setLoading(true);
     setError('');
     setRefreshCount((c) => c + 1);
+  };
+
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPwError('');
+    setPwSuccess('');
+
+    if (newPassword.length < 6) {
+      setPwError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError('New passwords do not match.');
+      return;
+    }
+
+    setPwLoading(true);
+    try {
+      await axios.post(
+        `${API_BASE}/change-password`,
+        { current_password: currentPassword, new_password: newPassword },
+        authHeader()
+      );
+      setPwSuccess('Password changed successfully! Loading dashboard...');
+      localStorage.removeItem('student_must_change_password');
+      setMustChangePassword(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setTimeout(() => {
+        setRefreshCount((c) => c + 1);
+      }, 500);
+    } catch (err) {
+      setPwError(err.response?.data?.error || 'Failed to change password.');
+    } finally {
+      setPwLoading(false);
+    }
   };
 
   const handleCheckDate = async (e) => {
@@ -163,6 +218,70 @@ const StudentDashboard = () => {
       setCheckLoading(false);
     }
   };
+
+  // If password change is required, block other student actions
+  if (mustChangePassword) {
+    return (
+      <div className="sd-container">
+        <header className="sd-header">
+          <div>
+            <h1>{studentProfile?.full_name || 'STUDENT DASHBOARD'}</h1>
+            <p className="sd-subtitle">{studentProfile?.student_id} &middot; {studentProfile?.department}</p>
+          </div>
+          <button className="sd-logout-btn" onClick={handleLogout}>Log Out</button>
+        </header>
+
+        <div className="sd-change-password-card">
+          <h2>Action Required: Set New Password</h2>
+          <p className="sd-subtitle">
+            You are currently using a temporary password. For account security, you must set a new personal password before accessing your attendance records.
+          </p>
+
+          <form onSubmit={handleChangePassword} className="sd-change-password-form">
+            <div className="sd-form-group">
+              <label>Current Temporary Password</label>
+              <input
+                type="password"
+                placeholder="Enter current password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="sd-form-group">
+              <label>New Password (minimum 6 characters)</label>
+              <input
+                type="password"
+                placeholder="Enter new password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            <div className="sd-form-group">
+              <label>Confirm New Password</label>
+              <input
+                type="password"
+                placeholder="Re-enter new password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+              />
+            </div>
+
+            {pwError && <div className="sd-error">{pwError}</div>}
+            {pwSuccess && <div className="sd-success">{pwSuccess}</div>}
+
+            <button type="submit" className="sd-btn" disabled={pwLoading}>
+              {pwLoading ? 'Updating Password...' : 'Save New Password & Continue'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   if (loading && !report) {
     return <div className="sd-container"><p className="sd-loading">Loading your attendance...</p></div>;

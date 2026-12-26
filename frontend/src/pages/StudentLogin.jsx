@@ -46,6 +46,11 @@ const StudentLogin = () => {
       });
 
       localStorage.setItem('student_token', res.data.token);
+      if (res.data.must_change_password) {
+        localStorage.setItem('student_must_change_password', 'true');
+      } else {
+        localStorage.removeItem('student_must_change_password');
+      }
       navigate('/student/dashboard');
     } catch (err) {
       setError(err.response?.data?.error || 'Login failed. Please try again.');
@@ -109,7 +114,7 @@ const StudentLogin = () => {
         </button>
 
         <p style={{ textAlign: 'center', fontSize: '0.8rem', color: '#6b7280', margin: 0 }}>
-          Default password is your Student ID unless your admin set a different one.
+          Log in with the temporary password provided by your administrator.
         </p>
       </form>
     </div>
